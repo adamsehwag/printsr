@@ -1,4 +1,4 @@
-const CACHE_NAME = 'balaji-print-v32'; // Version update
+const CACHE_NAME = 'balaji-print-v33'; // Version update
 const ASSETS = [
   './',
   './index.html',

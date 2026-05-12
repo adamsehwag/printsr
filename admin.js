@@ -239,14 +239,25 @@ function deleteSingleJob(jobId) {
 
         try {
             const promises = [];
+            const filesToRemove = []; // Storage से डिलीट करने के लिए ऐरे
+
             if (job.file_data && Array.isArray(job.file_data)) {
                 job.file_data.forEach(f => {
-                    if(f.path) promises.push(supabaseClient.rpc('delete_file_secure', { admin_pin: ADMIN_PIN, file_path: f.path }));
+                    if(f.path) {
+                        filesToRemove.push(f.path);
+                        promises.push(supabaseClient.rpc('delete_file_secure', { admin_pin: ADMIN_PIN, file_path: f.path }));
+                    }
                 });
             }
+
+            // 🔥 Storage से सारी फाइलें एक साथ डिलीट करें
+            if (filesToRemove.length > 0) {
+                promises.push(supabaseClient.storage.from('uploads').remove(filesToRemove));
+            }
+
             promises.push(supabaseClient.rpc('delete_job_secure', { admin_pin: ADMIN_PIN, job_id: parseInt(jobId) }));
             await Promise.allSettled(promises);
-            console.log(`Job ${jobId} deleted from server.`);
+            console.log(`Job ${jobId} deleted from server and storage.`);
         } catch (error) {
             console.error("Background delete failed:", error);
         }
@@ -277,6 +288,11 @@ function deleteSingleFile(jobId, filePath, btnId) {
         }
 
         try {
+            // 🔥 1. Storage Bucket से फिजिकल फाइल डिलीट करें
+            const { error: storageError } = await supabaseClient.storage.from('uploads').remove([filePath]);
+            if (storageError) console.error("Storage delete error:", storageError);
+
+            // 2. डेटाबेस से एंट्री डिलीट करें
             const { error: fileError } = await supabaseClient.rpc('delete_file_secure', { admin_pin: ADMIN_PIN, file_path: filePath });
             if (fileError) throw fileError;
             
@@ -319,6 +335,12 @@ function deleteAllJobs() {
             }
 
             const allFilePaths = jobs.flatMap(j => j.file_data ? j.file_data.map(f => f.path) : []);
+            
+            // 🔥 Storage से सारे पाथ (paths) डिलीट करें
+            if (allFilePaths.length > 0) {
+                await supabaseClient.storage.from('uploads').remove(allFilePaths);
+            }
+
             const chunkSize = 10;
             for (let i = 0; i < allFilePaths.length; i += chunkSize) {
                 const chunk = allFilePaths.slice(i, i + chunkSize);
